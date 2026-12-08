@@ -1,4 +1,9 @@
-import { errorForStatus, ConnectionError, ScrapeTimeoutError } from "./errors.js";
+import {
+  errorForStatus,
+  ConnectionError,
+  ScrapeTimeoutError,
+  ScrapeUnblockerError,
+} from "./errors.js";
 import { PluginMethods, type PluginParams } from "./plugins.js";
 import type {
   ClientOptions,
@@ -11,6 +16,9 @@ import type {
   PageHeadersOptions,
   CapturedPage,
   XhrCaptureOptions,
+  Screenshot,
+  ScreenshotFormat,
+  ScreenshotOptions,
   SerpOptions,
   GoogleLocalOptions,
   GoogleImagesOptions,
@@ -33,7 +41,7 @@ const DEFAULT_TIMEOUT = 180_000;
 const DEFAULT_MAX_RETRIES = 2;
 const API_KEY_HEADER = "x-scrapeunblocker-key";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const VERSION = "0.23.0";
+const VERSION = "0.24.0";
 
 type Params = PluginParams;
 
@@ -57,6 +65,46 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 function isSessionChanged(response: Response): boolean {
   return (response.headers.get("x-session-changed") ?? "").trim().toLowerCase() === "true";
+}
+
+/** The `screenshot_format` values the API takes; "jpg" is read as "jpeg". */
+const SCREENSHOT_FORMATS: Record<string, ScreenshotFormat> = { png: "png", jpeg: "jpeg", jpg: "jpeg" };
+
+/** The screenshot format asked for, checked before the call is sent. */
+function screenshotFormat(format: string | undefined): ScreenshotFormat {
+  const asked = SCREENSHOT_FORMATS[(format ?? "png").trim().toLowerCase()];
+  if (!asked) {
+    throw new ScrapeUnblockerError(
+      `Screenshot format must be "png" or "jpeg" (or "jpg"), not ${JSON.stringify(format)}.`,
+    );
+  }
+  return asked;
+}
+
+/** The format of an image response, from its Content-Type; undefined when it is not PNG or JPEG. */
+function imageFormat(contentType: string): ScreenshotFormat | undefined {
+  const type = contentType.split(";")[0].trim().toLowerCase();
+  if (type === "image/png") return "png";
+  if (type === "image/jpeg" || type === "image/jpg") return "jpeg";
+  return undefined;
+}
+
+/** A whole-number response header, or null when it is missing or not a number. */
+function headerInt(response: Response, name: string): number | null {
+  const raw = (response.headers.get(name) ?? "").trim();
+  return /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : null;
+}
+
+/**
+ * True for the target's own 404/410 page delivered as an image (a screenshot
+ * of its not-found page, marked with `X-Origin-Status`): a result, not an error.
+ */
+function isOriginImage(response: Response): boolean {
+  return (
+    (response.status === 404 || response.status === 410) &&
+    response.headers.has("x-origin-status") &&
+    (response.headers.get("content-type") ?? "").trim().toLowerCase().startsWith("image/")
+  );
 }
 
 /** True for a plain JSON object (not null, not an array). */
@@ -153,7 +201,16 @@ export class ScrapeUnblockerClient extends PluginMethods {
     this.southwest = new SouthwestNamespace(this);
   }
 
-  private async request(path: string, params: Params): Promise<Response> {
+  /**
+   * POST `path` with `params` as the query string, retrying transient
+   * failures. A non-2xx answer throws its typed error, except, with
+   * `acceptOriginImage`, the target's own 404/410 delivered as an image.
+   */
+  private async request(
+    path: string,
+    params: Params,
+    options: { acceptOriginImage?: boolean } = {},
+  ): Promise<Response> {
     const url = `${this.baseUrl}${path}?${buildQuery(params)}`;
     let attempt = 0;
     for (;;) {
@@ -190,7 +247,7 @@ export class ScrapeUnblockerClient extends PluginMethods {
         continue;
       }
 
-      if (!response.ok) {
+      if (!response.ok && !(options.acceptOriginImage && isOriginImage(response))) {
         const body = await response.text().catch(() => undefined);
         throw errorForStatus(response.status, body, response.headers);
       }
@@ -419,6 +476,71 @@ export class ScrapeUnblockerClient extends PluginMethods {
       proxy: typeof payload.proxy === "string" ? payload.proxy : undefined,
       raw: payload,
       sessionChanged: isSessionChanged(response),
+    };
+  }
+
+  /**
+   * Take a screenshot of the rendered page and return the image.
+   *
+   * The page is rendered in a real browser (desktop window) and photographed
+   * after it loads and after your `steps`, so steps can close a cookie banner
+   * or open a tab first. `fullPage: true` captures the whole scrollable page
+   * instead of the visible window (cut at 16,000 px, see `clipped`); `format`
+   * is "png" (default) or "jpeg", and a PNG over 10 MB comes back as a JPEG
+   * (the result's `format` says which). Billed like an HTML call. A blocked
+   * page throws {@link BlockedError} and a page whose screenshot could not be
+   * taken throws {@link ServerError} (HTTP 502); neither is billed. A failed
+   * step throws {@link ValidationError} (HTTP 422) whose `body` holds the
+   * `step_failed` JSON. The API gives a screenshot call up to 90 seconds, so
+   * keep the client's `timeout` above 120 s (the default is 180 s).
+   *
+   * When the target page itself answers 404 or 410, the image of its
+   * not-found page is returned with `originStatus` set (billed) instead of
+   * throwing {@link TargetNotFoundError}.
+   *
+   * @example
+   * ```ts
+   * const shot = await su.screenshot("https://example.com", { fullPage: true, format: "jpeg" });
+   * await shot.save("example.jpg");
+   * ```
+   */
+  async screenshot(url: string, options: ScreenshotOptions = {}): Promise<Screenshot> {
+    const format = screenshotFormat(options.format);
+    const response = await this.request(
+      "/getPageSource",
+      {
+        url,
+        screenshot: true,
+        screenshot_full_page: options.fullPage ? true : undefined,
+        screenshot_format: options.format === undefined ? undefined : format,
+        proxy_country: options.proxyCountry,
+        steps: options.steps ? JSON.stringify(options.steps) : undefined,
+        session: options.session,
+      },
+      { acceptOriginImage: true },
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    const got = imageFormat(contentType);
+    if (!got) {
+      throw new ScrapeUnblockerError(
+        `Expected a PNG or JPEG screenshot, but the API answered with ${contentType || "no Content-Type"}.`,
+      );
+    }
+    const data = new Uint8Array(await response.arrayBuffer());
+    return {
+      data,
+      contentType,
+      format: got,
+      width: headerInt(response, "x-screenshot-width"),
+      height: headerInt(response, "x-screenshot-height"),
+      clipped: (response.headers.get("x-screenshot-clipped") ?? "").trim().toLowerCase() === "true",
+      originStatus: headerInt(response, "x-origin-status"),
+      sessionChanged: isSessionChanged(response),
+      async save(path: string): Promise<void> {
+        // Loaded on use, so the client still runs where there is no file system.
+        const { writeFile } = await import("node:fs/promises");
+        await writeFile(path, data);
+      },
     };
   }
 

@@ -354,7 +354,7 @@ listing page and then its detail pages. Any id of 1-64 letters, digits, `_`,
 to your API key and expires after 10 minutes without calls. It combines with
 every other option (`proxyCountry`, `steps`, `getCookies`, ...) on every page
 method: `getPageSource`, `getMarkdown`, `getParsed`, `getPageWithCookies`,
-`getPageWithHeaders` and `getPageWithXhr`.
+`getPageWithHeaders`, `getPageWithXhr` and `screenshot`.
 
 ```ts
 const first = await su.getPageWithCookies("https://example.com/search?q=shoes", { session: "run-42" });
@@ -367,9 +367,42 @@ IP and the session moves to it. Up to 4 calls of a session run on its IP at
 once; more parallel calls are answered through other IPs. A call with a
 different `proxyCountry` than the session's gets a new IP in that country. In
 each of these cases the result's `sessionChanged` is `true`. It is on the
-results of `getParsed`, `getPageWithCookies`, `getPageWithHeaders` and
-`getPageWithXhr`; `getPageSource` and `getMarkdown` return the page as a plain
-string, so they do not report it.
+results of `getParsed`, `getPageWithCookies`, `getPageWithHeaders`,
+`getPageWithXhr` and `screenshot`; `getPageSource` and `getMarkdown` return the
+page as a plain string, so they do not report it.
+
+## Screenshots
+
+`screenshot()` renders the page in a real browser (desktop window) and returns
+an image of it, taken after the page loads and after your `steps`, so steps can
+close a cookie banner or open a tab first.
+
+```ts
+const shot = await su.screenshot("https://books.toscrape.com/");
+await shot.save("books.png");
+console.log(shot.format, shot.width, shot.height); // "png" 1280 720
+
+const page = await su.screenshot("https://en.wikipedia.org/wiki/Web_scraping", {
+  fullPage: true, // the whole scrollable page, not just the window
+  format: "jpeg", // "png" (default, lossless) or "jpeg" (smaller)
+  steps: [{ action: "wait", value: 1000 }],
+});
+if (page.clipped) console.log("taller than 16,000 px, cut there");
+```
+
+The result has the image bytes on `data` (a `Uint8Array`), `contentType`,
+`format` (`"png"` or `"jpeg"`), `width` and `height` in pixels, `clipped`,
+`originStatus`, `sessionChanged` and `save(path)`. A PNG over 10 MB comes back
+as a JPEG, so read `format` rather than assuming the one you asked for. It
+takes `proxyCountry`, `steps` and `session` like the other page methods.
+
+A screenshot is billed like an HTML call. A blocked page throws `BlockedError`
+and a page whose screenshot could not be taken throws `ServerError` (HTTP 502);
+neither is billed. When the target answers 404 or 410 itself, you still get the
+image of its not-found page, with `originStatus` set to that status (billed),
+instead of a `TargetNotFoundError`. The API gives a screenshot call up to 90
+seconds, which the client's default `timeout` (180 s) covers; if you lowered
+it, keep it above 120 s.
 
 ## Images
 
@@ -444,7 +477,7 @@ try {
 | `ValidationError` | 422 | Missing or wrong-typed parameter; `body` holds the `detail` array |
 | `RateLimitError` | 429 | Too many requests |
 | `UpstreamOutageError` | 503 | The target origin is down |
-| `ServerError` | 5xx | Unexpected server error, including a 504 upstream timeout |
+| `ServerError` | 5xx | Unexpected server error, including a 504 upstream timeout and a 502 when a page's screenshot could not be taken (not billed) |
 | `ScrapeTimeoutError` | - | This client gave up locally before the API answered |
 | `ConnectionError` | - | Could not reach the API |
 

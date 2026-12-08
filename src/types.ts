@@ -160,8 +160,9 @@ export interface PageOptions {
    * to 4 calls of a session run on its IP at once; more parallel calls are
    * answered through other IPs. A different `proxyCountry` gets a new IP in
    * that country. The results of `getParsed`, `getPageWithCookies`,
-   * `getPageWithHeaders` and `getPageWithXhr` report this in `sessionChanged`;
-   * `getPageSource` and `getMarkdown` return a plain string and do not.
+   * `getPageWithHeaders`, `getPageWithXhr` and `screenshot` report this in
+   * `sessionChanged`; `getPageSource` and `getMarkdown` return a plain string
+   * and do not.
    */
   session?: string;
 }
@@ -265,6 +266,65 @@ export interface CapturedPage {
    * Always false without a session.
    */
   sessionChanged: boolean;
+}
+
+/** An image format a screenshot can be taken in. */
+export type ScreenshotFormat = "png" | "jpeg";
+
+/** Options for {@link ScrapeUnblockerClient.screenshot}. */
+export interface ScreenshotOptions {
+  /**
+   * Capture the whole scrollable page instead of the visible window (maps to
+   * `screenshot_full_page`). Default `false`. The page is scrolled once first,
+   * so images that load on scroll are on it; a page taller than 16,000 px is
+   * cut there and the result has `clipped: true`.
+   */
+  fullPage?: boolean;
+  /**
+   * "png" (default, lossless) or "jpeg" (smaller); "jpg" is read as "jpeg"
+   * (maps to `screenshot_format`). A PNG over 10 MB comes back as a JPEG: the
+   * result's `format` says which one you got.
+   */
+  format?: ScreenshotFormat | "jpg";
+  /** ISO country code to route through (e.g. "US"). */
+  proxyCountry?: string;
+  /**
+   * Browser actions run before the screenshot is taken (close a cookie
+   * banner, open a tab); same format as {@link PageOptions.steps}.
+   */
+  steps?: BrowserStep[];
+  /** Send calls that pass the same id through the same proxy IP; see {@link PageOptions.session}. */
+  session?: string;
+}
+
+/** An image of the rendered page (`screenshot`). */
+export interface Screenshot {
+  /** The image bytes, as the API sent them. */
+  data: Uint8Array;
+  /** The response's Content-Type, e.g. "image/png". */
+  contentType: string;
+  /** The image's format, read from `contentType`. */
+  format: ScreenshotFormat;
+  /** Width in pixels (`X-Screenshot-Width`); null when the API did not send it. */
+  width: number | null;
+  /** Height in pixels (`X-Screenshot-Height`); null when the API did not send it. */
+  height: number | null;
+  /** True when a full page was taller than 16,000 px and was cut there (`X-Screenshot-Clipped`). */
+  clipped: boolean;
+  /**
+   * The target's own status when it answered 404 or 410 (`X-Origin-Status`):
+   * the image then shows its not-found page, and the call is billed. Null for
+   * a page the target served normally.
+   */
+  originStatus: number | null;
+  /**
+   * True when the call named a `session` and was answered through a different
+   * IP than the session's (the `X-Session-Changed: true` response header).
+   * Always false without a session.
+   */
+  sessionChanged: boolean;
+  /** Write the image to a file (e.g. "page.png"), replacing it if it exists. */
+  save(path: string): Promise<void>;
 }
 
 /** HTML plus the cookies and proxy that served it (`getPageWithCookies`). */

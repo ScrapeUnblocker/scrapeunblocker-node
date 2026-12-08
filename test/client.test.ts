@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ScrapeUnblockerClient,
@@ -15,6 +18,8 @@ import {
   PaymentRequiredError,
   QuotaExceededError,
   RateLimitError,
+  ScrapeUnblockerError,
+  ServerError,
   TargetNotFoundError,
   UnsupportedContentError,
   UpstreamOutageError,
@@ -871,5 +876,154 @@ describe("sticky sessions", () => {
     await expect(
       client().getPageSource("https://example.com", { session: "no spaces" }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe("screenshot", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
+
+  function image(bytes: Uint8Array, headers: Record<string, string>, status = 200) {
+    return new Response(bytes, { status, headers });
+  }
+
+  it("returns the PNG and its size, sending only screenshot=true by default", async () => {
+    const fetchFn = mockFetch(
+      image(PNG, {
+        "Content-Type": "image/png",
+        "X-Screenshot-Width": "1280",
+        "X-Screenshot-Height": "720",
+      }),
+    );
+    const shot = await client().screenshot("https://example.com");
+    expect(Array.from(shot.data)).toEqual(Array.from(PNG));
+    expect(shot.contentType).toBe("image/png");
+    expect(shot.format).toBe("png");
+    expect(shot.width).toBe(1280);
+    expect(shot.height).toBe(720);
+    expect(shot.clipped).toBe(false);
+    expect(shot.originStatus).toBeNull();
+    expect(shot.sessionChanged).toBe(false);
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(init.method).toBe("POST");
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/getPageSource");
+    expect([...parsed.searchParams.keys()].sort()).toEqual(["screenshot", "url"]);
+    expect(parsed.searchParams.get("screenshot")).toBe("true");
+    expect(parsed.searchParams.get("url")).toBe("https://example.com");
+  });
+
+  it("sends the full-page, format, country, steps and session options", async () => {
+    const fetchFn = mockFetch(
+      image(JPEG, {
+        "Content-Type": "image/jpeg",
+        "X-Screenshot-Width": "1280",
+        "X-Screenshot-Height": "16000",
+        "X-Screenshot-Clipped": "true",
+        "X-Session-Changed": "true",
+      }),
+    );
+    const steps = [
+      { action: "click" as const, selector: "#accept-cookies" },
+      { action: "wait" as const, value: 500 },
+    ];
+    const shot = await client().screenshot("https://example.com/long", {
+      fullPage: true,
+      format: "jpg",
+      proxyCountry: "DE",
+      steps,
+      session: "shots-1",
+    });
+    expect(shot.format).toBe("jpeg");
+    expect(shot.contentType).toBe("image/jpeg");
+    expect(Array.from(shot.data)).toEqual(Array.from(JPEG));
+    expect(shot.height).toBe(16000);
+    expect(shot.clipped).toBe(true);
+    expect(shot.sessionChanged).toBe(true);
+
+    const params = new URL(fetchFn.mock.calls[0][0]).searchParams;
+    expect(params.get("screenshot")).toBe("true");
+    expect(params.get("screenshot_full_page")).toBe("true");
+    expect(params.get("screenshot_format")).toBe("jpeg");
+    expect(params.get("proxy_country")).toBe("DE");
+    expect(JSON.parse(params.get("steps")!)).toEqual(steps);
+    expect(params.get("session")).toBe("shots-1");
+  });
+
+  it("reads the format from Content-Type: a PNG over 10 MB comes back as a JPEG", async () => {
+    mockFetch(image(JPEG, { "Content-Type": "image/jpeg" }));
+    const shot = await client().screenshot("https://example.com", { fullPage: true });
+    expect(shot.format).toBe("jpeg");
+    expect(shot.width).toBeNull();
+    expect(shot.height).toBeNull();
+  });
+
+  it("rejects an unknown format before calling the API", async () => {
+    const fetchFn = mockFetch();
+    await expect(
+      client().screenshot("https://example.com", { format: "gif" as "png" }),
+    ).rejects.toBeInstanceOf(ScrapeUnblockerError);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 410])("returns the target's own %i page as an image with originStatus", async (status) => {
+    const fetchFn = mockFetch(
+      image(PNG, { "Content-Type": "image/png", "X-Origin-Status": String(status) }, status),
+    );
+    const shot = await client().screenshot("https://example.com/gone");
+    expect(shot.originStatus).toBe(status);
+    expect(shot.format).toBe("png");
+    expect(Array.from(shot.data)).toEqual(Array.from(PNG));
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a 404 that is not an image an error", async () => {
+    mockFetch(new Response("Not Found", { status: 404 }));
+    await expect(client().screenshot("https://example.com")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws a 502 (no screenshot could be taken) as ServerError, not as image bytes", async () => {
+    const body = "The page loaded, but its screenshot could not be taken. Not billed.";
+    mockFetch(new Response(body, { status: 502, headers: { "Content-Type": "text/plain" } }));
+    const err = await client({ maxRetries: 0 })
+      .screenshot("https://example.com")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServerError);
+    expect((err as ServerError).statusCode).toBe(502);
+    expect((err as ServerError).body).toBe(body);
+  });
+
+  it("surfaces a 422 (bad params or a failed step) as ValidationError", async () => {
+    const body = JSON.stringify({ error: "step_failed", step_index: 0, action: "click", reason: "selector not found" });
+    mockFetch(new Response(body, { status: 422, headers: { "Content-Type": "application/json" } }));
+    const err = await client()
+      .screenshot("https://example.com", { steps: [{ action: "click", selector: "#missing" }] })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(JSON.parse((err as ValidationError).body!).error).toBe("step_failed");
+  });
+
+  it("maps a 403 to BlockedError", async () => {
+    mockFetch(new Response("Blocked", { status: 403 }));
+    await expect(client().screenshot("https://example.com")).rejects.toBeInstanceOf(BlockedError);
+  });
+
+  it("refuses a 200 that is not an image", async () => {
+    mockFetch(new Response("<html>hi</html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    await expect(client().screenshot("https://example.com")).rejects.toBeInstanceOf(ScrapeUnblockerError);
+  });
+
+  it("save() writes the image to a file", async () => {
+    mockFetch(image(PNG, { "Content-Type": "image/png" }));
+    const shot = await client().screenshot("https://example.com");
+    const dir = await mkdtemp(join(tmpdir(), "su-shot-"));
+    try {
+      const path = join(dir, "page.png");
+      await shot.save(path);
+      expect(Array.from(await readFile(path))).toEqual(Array.from(PNG));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

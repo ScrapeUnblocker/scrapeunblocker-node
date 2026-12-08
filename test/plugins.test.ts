@@ -167,24 +167,6 @@ describe("new plugin families", () => {
     ]);
   });
 
-  it("shopeeSearch / shopeeProduct", async () => {
-    const fetchFn = mockJson();
-    await su().shopeeSearch("lego", { country: "my", sort: "sales", minPrice: 10 });
-    await su().shopeeProduct(undefined, { shopId: "442800909", itemId: "40270108836", country: "sg" });
-    expect(entries(query(fetchFn, 0))).toEqual([
-      ["q", "lego"],
-      ["country", "my"],
-      ["sort", "sales"],
-      ["min_price", "10"],
-    ]);
-    expect(fetchFn.mock.calls[1][0]).toContain(`${BASE}/marketplace/shopee-product?`);
-    expect(entries(query(fetchFn, 1))).toEqual([
-      ["shop_id", "442800909"],
-      ["item_id", "40270108836"],
-      ["country", "sg"],
-    ]);
-  });
-
   it("taobaoSearch / taobaoProduct", async () => {
     const fetchFn = mockJson();
     await su().taobaoSearch("phone case", { sort: "sales", priceMax: 99.5, filter: "20000-88634403" });

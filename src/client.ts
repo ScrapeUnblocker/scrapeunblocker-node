@@ -41,7 +41,7 @@ const DEFAULT_TIMEOUT = 180_000;
 const DEFAULT_MAX_RETRIES = 2;
 const API_KEY_HEADER = "x-scrapeunblocker-key";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const VERSION = "0.24.0";
+const VERSION = "0.25.0";
 
 type Params = PluginParams;
 
@@ -571,14 +571,19 @@ export class ScrapeUnblockerClient extends PluginMethods {
   /**
    * Search Google Local (Maps) and return the businesses as JSON.
    *
-   * Returns up to ~20 businesses, each with name, rating, reviews, price,
-   * category, address, hours and a top review snippet. Local results are
-   * location-sensitive - set `proxyCountry` (and optionally `gl`) to target a market.
+   * Returns about 20 businesses per result page, each with name, rating,
+   * reviews, price, category, address, hours and a top review snippet. Local
+   * results are location-sensitive - set `proxyCountry` (and optionally `gl`)
+   * to target a market. Set `pages` to fetch up to ten result pages, merged
+   * into one `results` list without repeats (each page that returned new
+   * businesses is billed as one request, see `pagesFetched`); a search can run
+   * out of results before `pages`.
    */
   async googleLocal(keyword: string, options: GoogleLocalOptions = {}): Promise<unknown> {
     return this.postJson("/maps/google-local", {
       keyword,
       proxy_country: options.proxyCountry,
+      pages: options.pages,
       hl: options.hl,
       gl: options.gl,
     });

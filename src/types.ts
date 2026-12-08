@@ -405,6 +405,12 @@ export interface SerpOptions {
 export interface GoogleLocalOptions {
   /** Proxy country (ISO-2, e.g. "US"). Local results are location-sensitive. */
   proxyCountry?: string;
+  /**
+   * Result pages to fetch (1-10, ~20 businesses each), merged into one `results`
+   * list without repeats. Each page that returned new businesses is billed as one
+   * request (see `pagesFetched`); a search can run out of results sooner.
+   */
+  pages?: number;
   /** Google UI language (e.g. "en", "de"). */
   hl?: string;
   /** Google country of search (ISO-2 lowercase, e.g. "us"). */

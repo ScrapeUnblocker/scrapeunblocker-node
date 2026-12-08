@@ -215,7 +215,13 @@ const local = await su.googleLocal("coffee shops in chicago", { proxyCountry: "U
 for (const biz of (local as any).results) {
   console.log(biz.name, biz.rating, biz.reviews, biz.address);
 }
+
+// More businesses: up to 10 result pages (~20 each), merged without repeats
+const more: any = await su.googleLocal("coffee shops in chicago", { proxyCountry: "US", pages: 3 });
+console.log(more.results.length, more.pagesFetched);
 ```
+
+`pages` takes 1-10 (default 1). Each page that returned new businesses is billed as one request; `pagesFetched` shows how many were, and a search can run out of results before `pages`.
 
 ## Google Images
 

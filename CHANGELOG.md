@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0 (2026-12-08)
+
+- `googleLocal` takes `pages` (1-10, default 1): how many result pages to fetch, about 20 businesses each, merged into one `results` list without repeats. Each page that returned new businesses is billed as one request; `pagesFetched` in the response shows how many were. A search can run out of results before `pages`.
+
+No breaking changes.
+
 ## 0.24.0 (2026-12-08)
 
 - New `screenshot(url, { fullPage, format, proxyCountry, steps, session })` for the API's `screenshot` parameter: the page is rendered in a real browser (desktop window) and photographed after it loads and after your `steps`. It returns a `Screenshot` with the image bytes on `data` (`Uint8Array`), `contentType`, `format` (`"png"` or `"jpeg"`, read from the Content-Type), `width` and `height` (`X-Screenshot-Width` / `-Height`, `null` when not sent), `clipped` (a full page taller than 16,000 px was cut there), `originStatus`, `sessionChanged` and an async `save(path)` that writes the file. `fullPage: true` captures the whole scrollable page instead of the visible window; `format` is `"png"` (default) or `"jpeg"` (`"jpg"` is read as `"jpeg"`, anything else throws before the call is sent), and a PNG over 10 MB comes back as a JPEG. Billed like an HTML call. A blocked page throws `BlockedError` and a page whose screenshot could not be taken throws `ServerError` (HTTP 502), neither billed; bad parameters or a failed step throw `ValidationError` (422). When the target itself answers 404 or 410, the image of its not-found page is returned with `originStatus` set (billed) instead of throwing `TargetNotFoundError`. The API gives a screenshot call up to 90 seconds; the client's default 180 s timeout covers it. New exported types: `Screenshot`, `ScreenshotOptions`, `ScreenshotFormat`.

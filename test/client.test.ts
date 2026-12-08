@@ -264,6 +264,15 @@ describe("ScrapeUnblockerClient", () => {
     expect(url).toContain("keyword=coffee");
     expect(url).toContain("proxy_country=US");
     expect(url).toContain("gl=us");
+    expect(url).not.toContain("pages=");
+  });
+
+  it("googleLocal sends pages", async () => {
+    const fetchFn = mockFetch(new Response(JSON.stringify({ results: [], pagesFetched: 3 }), { status: 200 }));
+    await client().googleLocal("coffee shops in chicago", { proxyCountry: "US", pages: 3 });
+    const [url] = fetchFn.mock.calls[0];
+    expect(url).toContain("pages=3");
+    expect(url).toContain("proxy_country=US");
   });
 
   it("googleImages targets /images/google-search", async () => {

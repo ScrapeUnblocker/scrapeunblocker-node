@@ -240,6 +240,22 @@ describe("ScrapeUnblockerClient", () => {
     expect(url).toContain("keyword=hello");
     expect(url).toContain("pages_to_check=2");
     expect(url).not.toContain("full_urls");
+    expect(url).not.toContain("language");
+  });
+
+  it("serp sends language only when set", async () => {
+    const fetchFn = mockFetch(
+      new Response(JSON.stringify({ organic: [], language: "de" }), { status: 200 }),
+      new Response(JSON.stringify({ organic: [] }), { status: 200 }),
+    );
+    const out: any = await client().serp("hello world", { proxyCountry: "DE", language: "de" });
+    await client().serp("hello world");
+    expect(out.language).toBe("de");
+    const first = new URL(fetchFn.mock.calls[0][0] as string);
+    const second = new URL(fetchFn.mock.calls[1][0] as string);
+    expect(first.searchParams.get("language")).toBe("de");
+    expect(first.searchParams.get("proxy_country")).toBe("DE");
+    expect(second.searchParams.has("language")).toBe(false);
   });
 
   it("serp sends full_urls only when fullUrls is true", async () => {

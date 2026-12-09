@@ -41,7 +41,7 @@ const DEFAULT_TIMEOUT = 180_000;
 const DEFAULT_MAX_RETRIES = 2;
 const API_KEY_HEADER = "x-scrapeunblocker-key";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const VERSION = "0.25.0";
+const VERSION = "0.26.0";
 
 type Params = PluginParams;
 
@@ -549,13 +549,25 @@ export class ScrapeUnblockerClient extends PluginMethods {
    * and `topAds` / `bottomAds` (title, real url, description, position,
    * displayedUrl, domain, favicon, sitelinks; organic adds source, date,
    * rating, richSnippet and thumbnail, ads advertiser), `aiOverview`,
-   * `totalResults`, and the first page's other blocks: peopleAlsoAsk,
-   * relatedSearches, relatedSearchLinks, knowledgeGraph, topStories, videos,
-   * localResults, shoppingResults and spellingCorrection (each empty or null
-   * when Google shows none).
+   * `totalResults`, the `proxyCountry` and `language` actually used, and the
+   * first page's other blocks: peopleAlsoAsk, relatedSearches,
+   * relatedSearchLinks, knowledgeGraph, topStories, videos (title, url,
+   * platform, channel, date, duration, views), shortVideos (title, url,
+   * platform, channel, duration), images (title, url of the page, source,
+   * imageUrl), discussions (social posts and forum threads: title, url,
+   * platform, author, date, publishedAt, engagement, duration), localResults,
+   * relatedWebsites (title, url, domain, source, ...), hotels (name, price,
+   * priceRaw, currency, rating, ratingMax, reviews, stars, source, url, ...),
+   * shoppingResults, sponsoredProducts (shopping ads: the shoppingResults
+   * fields plus domain; url is null because an ad links through Google's
+   * click tracker) and spellingCorrection (each empty or null when Google
+   * shows none). Every block is read the same way whatever `language` the
+   * page is in.
    *
    * Set `fullUrls: true` to wait until Google gives out every result's real
    * URL (the call takes up to about 40 seconds longer, billed the same).
+   * Set `language` ("de", "pt-BR", ...) for the language of the Google
+   * interface; English when omitted.
    */
   async serp(keyword: string, options: SerpOptions = {}): Promise<unknown> {
     return this.postJson("/serpApi", {
@@ -565,6 +577,7 @@ export class ScrapeUnblockerClient extends PluginMethods {
       wait_after_load: options.waitAfterLoad || undefined,
       captcha_pause: options.captchaPause || undefined,
       full_urls: options.fullUrls ? true : undefined,
+      language: options.language,
     });
   }
 

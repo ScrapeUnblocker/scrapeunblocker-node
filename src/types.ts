@@ -396,9 +396,21 @@ export interface SerpOptions {
    * to about 40 seconds after the search. Without this flag the call returns
    * sooner, and a result whose link has not come yet has the site's home page
    * as its `url` (or a Google redirect link when Google shows no site). With
-   * it, the call takes up to about 40 seconds longer. Billed the same.
+   * it, the call takes up to about 40 seconds longer, and the links of the
+   * page's video, short video, discussion and related-website cards are
+   * followed to the real page as well. Billed the same.
    */
   fullUrls?: boolean;
+  /**
+   * Language of the Google interface, as a language code: "de", "fr",
+   * "pt-BR", "zh-TW" (Google's `hl`). English when omitted. It is more than
+   * the labels: Google ranks by it too, so `language: "de"` with
+   * `proxyCountry: "DE"` returns what a German user sees (German Wikipedia,
+   * the brand's German accounts). The response's `language` says which
+   * language was used. A value that is not a language code makes the call
+   * throw `ValidationError` (422).
+   */
+  language?: string;
 }
 
 /** Options for {@link ScrapeUnblockerClient.googleLocal}. */

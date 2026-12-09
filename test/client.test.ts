@@ -291,6 +291,23 @@ describe("ScrapeUnblockerClient", () => {
     expect(url).toContain("proxy_country=US");
   });
 
+  it("googleLens sends tab and fullUrls only when set", async () => {
+    const fetchFn = mockFetch(
+      new Response(JSON.stringify({ exactMatches: [], totalMatches: 0 }), { status: 200 }),
+      new Response(JSON.stringify({ visualMatches: [] }), { status: 200 }),
+    );
+    await client().googleLens("https://example.com/photo.jpg", { tab: "exact", fullUrls: true });
+    await client().googleLens("https://example.com/photo.jpg");
+    const first = new URL(fetchFn.mock.calls[0][0] as string);
+    const second = new URL(fetchFn.mock.calls[1][0] as string);
+    expect(first.pathname).toBe("/images/google-lens");
+    expect(first.searchParams.get("url")).toBe("https://example.com/photo.jpg");
+    expect(first.searchParams.get("tab")).toBe("exact");
+    expect(first.searchParams.get("full_urls")).toBe("true");
+    expect(second.searchParams.has("tab")).toBe(false);
+    expect(second.searchParams.has("full_urls")).toBe(false);
+  });
+
   it("googleImages targets /images/google-search", async () => {
     const fetchFn = mockFetch(new Response(JSON.stringify({ results: [] }), { status: 200 }));
     const out = await client().googleImages("golden retriever puppy", { proxyCountry: "US", gl: "us" });

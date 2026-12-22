@@ -656,36 +656,6 @@ export interface Alibaba1688ProductOptions {
 }
 
 /**
- * Options for {@link PluginMethods.wishSearch}.
- */
-export interface WishSearchOptions {
-  /**
-   * 1-based results page to start from (1-300, up to 30 products per page). API default: 1.
-   */
-  page?: number;
-  /**
-   * Products to collect across pages, 1-300. Each page fetched is billed one unit. API default: 30.
-   */
-  maxResults?: number;
-  /**
-   * Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE'). Wish shows the catalogue,
-   * prices and currency of that country. Default 'US' (prices in USD).
-   */
-  proxyCountry?: string;
-}
-
-/**
- * Options for {@link PluginMethods.wishProduct}.
- */
-export interface WishProductOptions {
-  /**
-   * Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE'). Wish shows the catalogue,
-   * prices and currency of that country. Default 'US' (prices in USD).
-   */
-  proxyCountry?: string;
-}
-
-/**
  * Options for {@link PluginMethods.tiktokShopSearch}.
  */
 export interface TiktokShopSearchOptions {
@@ -5326,51 +5296,6 @@ export abstract class PluginMethods {
     return this.postJson("/marketplace/1688-product", {
       offer_id: offerId,
       url: options.url,
-      proxy_country: options.proxyCountry,
-    });
-  }
-
-  /**
-   * Scrape Wish product search.
-   *
-   * Searches Wish (wish.com) for `query` and returns `products`: `id`, `name`, `url`, `price`,
-   * `originalPrice` (crossed-out price, when discounted), `currency`, `priceText`, `priceUsd`
-   * (Wish's USD value, comparable across markets), `shipping`, `rating`, `ratingCount`, `numBought`,
-   * `inventory`, `colors`, `sizes`, `merchant` (`id`, `name`, `rating`, `ratingCount`, `feedback`,
-   * `country`), `originCountry`, `shipsFrom`, `tileText`, `isWishPick`, `position`, `image` and
-   * `thumbnail`, plus `totalResults` and `nextPage`. Wish shows the catalogue and prices of the
-   * request's country (`proxy_country`, default US). Collects up to `max_results` from `page` on,
-   * billed one unit per page.
-   * @param query What to search for, e.g. 'yoga mat' or 'phone case', or a wish.com/search/... link.
-   * Calls `POST /marketplace/wish-search`.
-   */
-  wishSearch(query: string, options: WishSearchOptions = {}): Promise<unknown> {
-    return this.postJson("/marketplace/wish-search", {
-      query: query,
-      page: options.page,
-      max_results: options.maxResults,
-      proxy_country: options.proxyCountry,
-    });
-  }
-
-  /**
-   * Scrape one Wish product.
-   *
-   * One Wish (wish.com) product as JSON: `id`, `name`, `url`, `price` (cheapest available variant),
-   * `originalPrice`, `currency`, `priceUsd`, `priceRange`, `shipping`, `inStock`, `rating`,
-   * `ratingCount`, `description`, `attributes`, `badges`, `images`, `merchant` (`id`, `name`,
-   * `handle`, `rating`, `ratingCount`, `tier`), `shipsFrom`, `shipsTo`, `deliveryEstimate`,
-   * `returnPolicy`, `variants` (`id`, `color`, `size`, `price`, `originalPrice`, `priceUsd`,
-   * `shipping`, `inventory`, `available`) and `topReviews` (`rating`, `comment`, `date`, `variant`,
-   * `upvotes`, `country`; no reviewer names). Prices are those of the request's country
-   * (`proxy_country`, default US). One unit per call.
-   * @param product A Wish product id ('5f96ad46b3f6480c7b9d7b52') or a product link
-   * (https://www.wish.com/product/..., /c/...).
-   * Calls `POST /marketplace/wish-product`.
-   */
-  wishProduct(product: string, options: WishProductOptions = {}): Promise<unknown> {
-    return this.postJson("/marketplace/wish-product", {
-      product: product,
       proxy_country: options.proxyCountry,
     });
   }

@@ -191,18 +191,13 @@ describe("new plugin families", () => {
     ]);
   });
 
-  it("smythsSearch / wishSearch", async () => {
+  it("smythsSearch", async () => {
     const fetchFn = mockJson();
     await su().smythsSearch("lego", { maxResults: 24 });
-    await su().wishSearch("phone case", { page: 2 });
     expect(entries(query(fetchFn, 0))).toEqual([
       ["mode", "search"],
       ["query", "lego"],
       ["max_results", "24"],
-    ]);
-    expect(entries(query(fetchFn, 1))).toEqual([
-      ["query", "phone case"],
-      ["page", "2"],
     ]);
   });
 });
